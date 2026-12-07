@@ -1,0 +1,7 @@
+[pi2]
+arm_64bit=0
+kernel=zImage
+start_file=start.elf
+fixup_file=fixup.dat
+disable_overscan=1
+dtoverlay=vc4-kms-v3d
