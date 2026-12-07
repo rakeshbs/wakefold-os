@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+country_file=/etc/wakefold/wifi-country
+
+if [ "${1:-}" = --apply-country ]; then
+    if [ -s "$country_file" ]; then
+        modprobe cfg80211
+        iw reg set "$(cat "$country_file")"
+    fi
+    exit 0
+fi
+
+printf '\nWakefold OS network setup\nEthernet uses DHCP when connected.\n'
+current=$(cat "$country_file" 2>/dev/null || :)
+while :; do
+    printf 'Wi-Fi country (two letters, e.g. IN or US) [%s]: ' "${current:-world default}"
+    IFS= read -r answer
+    [ -n "$answer" ] || break
+    country=$(printf '%s' "$answer" | tr '[:lower:]' '[:upper:]')
+    case "$country" in
+        [A-Z][A-Z]) ;;
+        *) echo 'Enter a two-letter country code.' >&2; continue ;;
+    esac
+    modprobe cfg80211
+    iw reg set "$country"
+    printf '%s\n' "$country" > "$country_file.new"
+    mv "$country_file.new" "$country_file"
+    break
+done
+
+printf 'Open the network menu? [Y/n] '
+IFS= read -r answer
+case "$answer" in
+    n|N) ;;
+    *) nmtui connect ;;
+esac
+nmcli -f DEVICE,TYPE,STATE,CONNECTION device status
+ip -brief address 2>/dev/null || ip address
+printf 'Run wakefold-setup to reopen this menu.\n'

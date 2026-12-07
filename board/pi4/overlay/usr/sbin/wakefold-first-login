@@ -9,4 +9,4 @@ if ! awk -F: '$1 == "root" && $2 ~ /^\$/ { found=1 } END { exit !found }' /etc/s
 fi
 touch /etc/wakefold/console-ready
 sync
-printf '\nLog in as root.\n'
+printf '\nLog in as root. Wi-Fi setup opens after your first login.\n'

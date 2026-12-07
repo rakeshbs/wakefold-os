@@ -1,14 +1,17 @@
 # Wakefold OS
 
-A 64-bit Buildroot image for Raspberry Pi 4 Model B with a local HDMI shell.
+A 64-bit Buildroot image for Raspberry Pi 4 Model B with a local HDMI shell, wired Ethernet and terminal-based Wi-Fi setup.
 
 ## Boot a Pi
 
 1. In Raspberry Pi Imager, choose **Use custom** and select `dist/wakefold-os-pi4.img.xz`. Select the intended microSD card and write it. Writing the image replaces the contents of that card.
-2. With the Pi powered off, insert the card, attach a USB keyboard and connect your monitor to HDMI0 (the micro-HDMI port closest to the USB-C power connector). Power on.
+2. With the Pi powered off, insert the card, attach a USB keyboard and connect your monitor to HDMI0 (the micro-HDMI port closest to the USB-C power connector). Plug in Ethernet if desired and power on.
 3. At the monitor, set a password for the local administrator. Log in as `root` with that password.
+4. Enter your two-letter Wi-Fi country code. In the terminal menu, select your network, choose **Activate**, and enter the Wi-Fi password. Exit with **Quit** or **Esc** to see interface addresses and the shell. Ethernet uses DHCP when connected. To go straight to the shell, press Enter at the country prompt and answer `n` at the menu prompt.
 
-The card has a FAT firmware partition, a read-only SquashFS system and a 128 MiB ext4 data partition. The data partition holds changes to `/etc` and `/var` and the administrator's home.
+Run `wakefold-setup` to reopen setup, `nmtui` to edit saved connections, or `nmcli device status` to inspect both interfaces. Verify the Pi rejoins your network after `reboot`.
+
+The card has a FAT firmware partition, a read-only SquashFS system and a 128 MiB ext4 data partition. The data partition holds changes to `/etc` and `/var` and the administrator's home. The login and network profiles survive reboots. This first image brings up the OS ahead of integration with the Wakefold daemon.
 
 ## Build
 
