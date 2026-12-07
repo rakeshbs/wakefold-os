@@ -1,6 +1,6 @@
 # Wakefold OS
 
-Buildroot images for Raspberry Pi 2, 3 and 4 with a local HDMI shell, Ethernet over DHCP and terminal-based Wi-Fi setup.
+Buildroot images for Raspberry Pi 2, 3 and 4 with a local HDMI shell, root SSH access, Ethernet over DHCP and terminal-based Wi-Fi setup.
 
 Choose the image for your board.
 
@@ -18,6 +18,16 @@ Choose the image for your board.
 Run `wakefold-setup` to reopen setup, `nmtui` to edit saved connections, or `nmcli device status` to inspect both interfaces. Verify the Pi rejoins your network after `reboot`.
 
 The card has a FAT firmware partition, a read-only SquashFS system and a 128 MiB ext4 data partition. The data partition holds changes to `/etc` and `/var` and the administrator's home. The login and network profiles survive reboots. This first image brings up the OS ahead of integration with the Wakefold daemon.
+
+## Connect over SSH
+
+Set the root password on the Pi's monitor at first boot. Dropbear then accepts SSH connections on port 22 over Ethernet or Wi-Fi. Run `ip -4 addr` on the Pi to find its address. For example, if its address is `192.168.1.42`, run this on your computer and enter the same root password when prompted.
+
+```sh
+ssh root@192.168.1.42
+```
+
+Each freshly flashed card generates its own SSH host key. The key persists across reboots. After connecting, you can run `wakefold-setup` if you need to change the network settings.
 
 ## Build
 
@@ -38,7 +48,7 @@ Verify the downloaded or copied image before flashing. For example, to verify a 
 
 ## Boot test
 
-Install `expect`, `mtools` and `qemu-system-arm` on Debian. Run the test for the image you built.
+Install `expect`, `mtools`, `openssh-client` and `qemu-system-arm` on Debian. Run the test for the image you built.
 
 ```sh
 tests/boot.exp build/out-pi2/images pi2
@@ -46,4 +56,4 @@ tests/boot.exp build/out-pi3/images pi3
 tests/boot.exp build/out/images pi4
 ```
 
-The test checks the Pi firmware files on the card, then boots the shipped kernel and image on QEMU's ARM virt machine. It sets a temporary root password, opens the network menu, loads the wireless driver, checks Ethernet DHCP, saves a Wi-Fi profile and verifies persistence after a reboot. QEMU discards the test writes on exit. Use a physical Pi to verify HDMI, the USB keyboard, the board's Ethernet port and association with your access point.
+The test checks the Pi firmware files on the card, then boots the shipped kernel and image on QEMU's ARM virt machine. It sets a temporary root password, opens the network menu, loads the wireless driver, checks Ethernet DHCP, saves a Wi-Fi profile and verifies persistence after a reboot. It also logs in as root over SSH before and after the reboot using the console password and the same pinned host key. QEMU discards the test writes on exit. Use a physical Pi to verify HDMI, the USB keyboard, the board's Ethernet port and association with your access point.
