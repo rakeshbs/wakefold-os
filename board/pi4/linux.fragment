@@ -15,6 +15,14 @@ CONFIG_CGROUPS=y
 CONFIG_MEMCG=y
 CONFIG_CGROUP_PIDS=y
 CONFIG_SECCOMP=y
+# Allow booting the same kernel and SD image on QEMU's ARM virt board.
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_SERIAL_AMBA_PL011=y
+CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+CONFIG_PCI_HOST_GENERIC=y
 # The reference board configuration also targets TV tuners and radio adapters.
 # Keep the console image small while preserving HDMI and USB audio support.
 # CONFIG_MEDIA_SUPPORT is not set

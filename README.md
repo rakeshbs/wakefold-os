@@ -25,3 +25,7 @@ sudo apt-get install build-essential bc bison ca-certificates cpio curl file fle
 The script pins Buildroot 2025.02.20 and verifies its source archive. Buildroot checks the hashes of the cross-toolchain, Pi kernel, firmware and package sources. Build output and downloads are cached under `build/`. On macOS, run the script inside a Linux VM and put `WAKEFOLD_BUILD_DIR` on the VM's Linux disk. Set `WAKEFOLD_DIST_DIR` to choose where to write the compressed image and checksum.
 
 Verify the downloaded or copied image before flashing. On macOS, run `cd dist && shasum -a 256 -c wakefold-os-pi4.img.xz.sha256`. On Linux, use `sha256sum -c` in that directory.
+
+## Boot test
+
+With `expect` and `qemu-system-aarch64` installed, run `tests/boot.exp build/out/images` on Linux. The test boots the built kernel and disk image, sets a temporary password, opens the network menu, checks Ethernet DHCP, saves a Wi-Fi profile and reboots. QEMU discards the test writes on exit. Test HDMI output, USB keyboard input and association with your access point on the Pi itself.

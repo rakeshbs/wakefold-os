@@ -1,0 +1,65 @@
+#!/usr/bin/expect -f
+# Exercise the shipped ARM64 kernel and SD image. QEMU's temporary disk
+# overlay survives this guest reboot and is discarded when the test exits.
+if {$argc != 1} {
+    puts stderr "Usage: boot.exp BUILDROOT_IMAGES_DIR"
+    exit 2
+}
+set images [file normalize [lindex $argv 0]]
+set timeout 150
+set password "Boot-test-[pid]-local"
+proc see {pattern} {
+    expect {
+        -re $pattern {}
+        timeout {error "Timed out waiting for $pattern"}
+        eof {error "Guest exited while waiting for $pattern"}
+    }
+}
+proc login {password} {
+    see {wakefold login:}
+    send -- "root\r"
+    see {Password:}
+    send -- "$password\r"
+}
+spawn -noecho qemu-system-aarch64 -machine virt -cpu cortex-a72 -smp 2 -m 768M \
+    -display none -serial stdio -monitor none -snapshot \
+    -kernel "$images/Image" \
+    -append "console=ttyAMA0 root=PARTUUID=57464f53-02 rootfstype=squashfs rootwait ro init=/usr/sbin/wakefold-init" \
+    -drive "if=none,id=card,format=raw,file=$images/sdcard.img" \
+    -device virtio-blk-device,drive=card -netdev user,id=lan -device virtio-net-device,netdev=lan
+
+see {Choose a password for the local root login}
+see {New password:}
+send -- "$password\r"
+see {Retype password:}
+send -- "$password\r"
+login $password
+see {Wi-Fi country}
+send -- "us\r"
+see {Open the network menu}
+send -- "\r"
+see {Deactivate|Wired connection|Activate a connection|<Back>}
+send -- "\033"
+see {Run wakefold-setup to reopen this menu}
+see {# }
+send -- {modinfo -n brcmfmac && modinfo -n vc4 && echo WF_DRIVERS_OK}
+send -- "\r"
+see {\r+\nWF_DRIVERS_OK\r+\n}
+send -- {mount | grep ' on / type squashfs (ro' && nmcli -t -f TYPE,STATE device | grep '^ethernet:connected$' && nmcli -g IP4.ADDRESS device show | grep '^10[.]0[.]2[.]' && echo WF_BOOT_OK}
+send -- "\r"
+see {\r+\nWF_BOOT_OK\r+\n}
+send -- {nmcli connection add type wifi ifname '*' con-name boot-test ssid Wakefold-Test autoconnect no && touch /root/reboot-test && echo WF_PROFILE_OK}
+send -- "\r"
+see {\r+\nWF_PROFILE_OK\r+\n}
+send -- "reboot\r"
+login $password
+see {# }
+send -- {test -f /root/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
+send -- "\r"
+see {\r+\nWF_REBOOT_OK\r+\n}
+send -- "poweroff\r"
+expect {
+    eof {}
+    timeout {error "Guest did not power off"}
+}
+puts "Passed boot, console login, network menu, Ethernet DHCP and reboot persistence."
