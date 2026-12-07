@@ -49,9 +49,10 @@ set serial_cmdline [string map {console=tty1 console=ttyAMA0} $cmdline]
 
 set timeout 150
 set password "Boot-test-[pid]-local"
-proc see {pattern} {
+proc see {pattern {connection ""}} {
+    if {$connection eq ""} {set connection $::spawn_id}
     expect {
-        -re $pattern {}
+        -i $connection -re $pattern {}
         timeout {error "Timed out waiting for $pattern"}
         eof {error "Guest exited while waiting for $pattern"}
     }
@@ -62,12 +63,50 @@ proc login {password} {
     see {Password:}
     send -- "$password\r"
 }
+# Pin the guest's first host key for both logins. DHCP and Dropbear can
+# still be starting when the local console becomes available.
+proc pin_host_key {port file} {
+    for {set attempt 0} {$attempt < 30} {incr attempt} {
+        if {![catch {exec ssh-keyscan -T 2 -t ed25519 -p $port 127.0.0.1 2>/dev/null} key]
+                && [string match "* ssh-ed25519 *" $key]} {
+            puts $file $key
+            close $file
+            return
+        }
+        after 1000
+    }
+    error "Dropbear did not provide a host key"
+}
+
+proc ssh_login {port known_hosts password} {
+    spawn -noecho ssh -F /dev/null -tt -p $port -o ConnectTimeout=10 \
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts \
+        -o GlobalKnownHostsFile=/dev/null -o PreferredAuthentications=password \
+        -o NumberOfPasswordPrompts=1 root@127.0.0.1
+    see {(?i)password:} $spawn_id
+    send -- "$password\r"
+    see {# } $spawn_id
+    send -- "id -u; hostname; exit\r"
+    see {\r+\n0\r+\nwakefold\r+\n} $spawn_id
+    expect {
+        eof {}
+        timeout {error "SSH session did not close"}
+    }
+    if {[lrange [wait] 2 3] ne {0 0}} {error "SSH login failed"}
+}
+
+set pin_file [file tempfile known_hosts]
+exit -onexit [list file delete -force $known_hosts]
+set listener [socket -server {} -myaddr 127.0.0.1 0]
+set ssh_port [lindex [fconfigure $listener -sockname] end]
+close $listener
 spawn -noecho $emulator -machine virt -cpu $cpu -smp 2 -m 768M \
     -display none -serial stdio -monitor none -snapshot \
     -kernel "$images/$kernel" \
     -append $serial_cmdline \
     -drive "if=none,id=card,format=raw,file=$images/sdcard.img" \
-    -device virtio-blk-device,drive=card -netdev user,id=lan -device virtio-net-device,netdev=lan
+    -device virtio-blk-device,drive=card \
+    -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$ssh_port-:22 -device virtio-net-device,netdev=lan
 
 see {Choose a password for the local root login}
 see {New password:}
@@ -76,6 +115,8 @@ see {Retype password:}
 send -- "$password\r"
 login $password
 see {Wi-Fi country}
+pin_host_key $ssh_port $pin_file
+ssh_login $ssh_port $known_hosts $password
 send -- "us\r"
 see {Open the network menu}
 send -- "\r"
@@ -98,9 +139,10 @@ see {# }
 send -- {test -f /root/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nm-online -q -t 60 && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
 send -- "\r"
 see {\r+\nWF_REBOOT_OK\r+\n}
+ssh_login $ssh_port $known_hosts $password
 send -- "poweroff\r"
 expect {
     eof {}
     timeout {error "Guest did not power off"}
 }
-puts "Passed boot, console login, network menu, Ethernet DHCP and reboot persistence."
+puts "Passed boot, console login, networking, root SSH and host key persistence across reboot."
