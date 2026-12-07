@@ -1,11 +1,52 @@
 #!/usr/bin/expect -f
-# Exercise the shipped ARM64 kernel and SD image. QEMU's temporary disk
+# Exercise the shipped kernel and SD image. QEMU's temporary disk
 # overlay survives this guest reboot and is discarded when the test exits.
-if {$argc != 1} {
-    puts stderr "Usage: boot.exp BUILDROOT_IMAGES_DIR"
+if {$argc < 1 || $argc > 2} {
+    puts stderr "Usage: boot.exp BUILDROOT_IMAGES_DIR ?pi2|pi3|pi4?"
     exit 2
 }
 set images [file normalize [lindex $argv 0]]
+set board [expr {$argc == 2 ? [lindex $argv 1] : "pi4"}]
+set emulator qemu-system-aarch64
+set kernel Image
+set arm64 1
+set wifi brcmfmac
+switch -- $board {
+    pi2 {
+        set emulator qemu-system-arm
+        set cpu cortex-a7
+        set kernel zImage
+        set arm64 0
+        set wifi rtl8187
+        set dtbs {bcm2709-rpi-2-b.dtb bcm2710-rpi-2-b.dtb}
+    }
+    pi3 {
+        set cpu cortex-a53
+        set dtbs {bcm2710-rpi-3-b.dtb bcm2710-rpi-3-b-plus.dtb}
+    }
+    pi4 {
+        set cpu cortex-a72
+        set dtbs {bcm2711-rpi-4-b.dtb}
+    }
+    default {error "Unknown board: $board"}
+}
+
+# QEMU loads the kernel directly. Check what the Pi firmware will see on the SD card.
+set fat "$images/sdcard.img@@1048576"
+set firmware [expr {$board eq "pi4" ? "start4.elf fixup4.dat" : "bootcode.bin start.elf fixup.dat"}]
+foreach file [concat $kernel $dtbs $firmware {overlays/vc4-kms-v3d.dtbo}] {
+    exec mdir -i $fat ::/$file
+}
+set config [exec mtype -i $fat ::/config.txt]
+foreach setting [list "kernel=$kernel" "arm_64bit=$arm64"] {
+    if {[lsearch -exact [split $config "\n"] $setting] < 0} {
+        error "$board boot partition is missing $setting"
+    }
+}
+
+set cmdline [exec mtype -i $fat ::/cmdline.txt]
+set serial_cmdline [string map {console=tty1 console=ttyAMA0} $cmdline]
+
 set timeout 150
 set password "Boot-test-[pid]-local"
 proc see {pattern} {
@@ -21,10 +62,10 @@ proc login {password} {
     see {Password:}
     send -- "$password\r"
 }
-spawn -noecho qemu-system-aarch64 -machine virt -cpu cortex-a72 -smp 2 -m 768M \
+spawn -noecho $emulator -machine virt -cpu $cpu -smp 2 -m 768M \
     -display none -serial stdio -monitor none -snapshot \
-    -kernel "$images/Image" \
-    -append "console=ttyAMA0 root=PARTUUID=57464f53-02 rootfstype=squashfs rootwait ro init=/usr/sbin/wakefold-init" \
+    -kernel "$images/$kernel" \
+    -append $serial_cmdline \
     -drive "if=none,id=card,format=raw,file=$images/sdcard.img" \
     -device virtio-blk-device,drive=card -netdev user,id=lan -device virtio-net-device,netdev=lan
 
@@ -42,10 +83,10 @@ see {Deactivate|Wired connection|Activate a connection|<Back>}
 send -- "\033"
 see {Run wakefold-setup to reopen this menu}
 see {# }
-send -- {modinfo -n brcmfmac && modinfo -n vc4 && echo WF_DRIVERS_OK}
+send -- "modprobe $wifi && modinfo -n vc4 && echo WF_DRIVERS_OK"
 send -- "\r"
 see {\r+\nWF_DRIVERS_OK\r+\n}
-send -- {mount | grep ' on / type squashfs (ro' && nmcli -t -f TYPE,STATE device | grep '^ethernet:connected$' && nmcli -g IP4.ADDRESS device show | grep '^10[.]0[.]2[.]' && echo WF_BOOT_OK}
+send -- {mount | grep ' on / type squashfs (ro' && nm-online -q -t 60 && nmcli -t -f TYPE,STATE device | grep '^ethernet:connected$' && nmcli -g IP4.ADDRESS device show | grep '^10[.]0[.]2[.]' && echo WF_BOOT_OK}
 send -- "\r"
 see {\r+\nWF_BOOT_OK\r+\n}
 send -- {nmcli connection add type wifi ifname '*' con-name boot-test ssid Wakefold-Test autoconnect no && touch /root/reboot-test && echo WF_PROFILE_OK}
@@ -54,7 +95,7 @@ see {\r+\nWF_PROFILE_OK\r+\n}
 send -- "reboot\r"
 login $password
 see {# }
-send -- {test -f /root/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
+send -- {test -f /root/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nm-online -q -t 60 && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
 send -- "\r"
 see {\r+\nWF_REBOOT_OK\r+\n}
 send -- "poweroff\r"
