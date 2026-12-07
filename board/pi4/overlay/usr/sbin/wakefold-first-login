@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+# A power cut between passwd and the marker must preserve the chosen password.
+if ! awk -F: '$1 == "root" && $2 ~ /^\$/ { found=1 } END { exit !found }' /etc/shadow; then
+    printf '\nWelcome to Wakefold OS. Choose a password for the local root login.\n'
+    until passwd -a sha512 root; do
+        printf 'Please try again.\n'
+    done
+fi
+touch /etc/wakefold/console-ready
+sync
+printf '\nLog in as root.\n'

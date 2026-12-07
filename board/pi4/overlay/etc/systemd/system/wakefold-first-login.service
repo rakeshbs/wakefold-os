@@ -1,0 +1,15 @@
+[Unit]
+Description=Set the local Wakefold OS password
+ConditionPathExists=!/etc/wakefold/console-ready
+Wants=getty-pre.target
+After=local-fs.target
+Before=getty-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/wakefold-first-login
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TimeoutStartSec=infinity
