@@ -1,6 +1,5 @@
 #!/usr/bin/expect -f
-# Exercise the shipped kernel and SD image. QEMU's temporary disk
-# overlay survives this guest reboot and is discarded when the test exits.
+# Exercise the shipped kernel and resize a disposable card image.
 if {$argc < 1 || $argc > 2} {
     puts stderr "Usage: boot.exp BUILDROOT_IMAGES_DIR ?pi2|pi3|pi4?"
     exit 2
@@ -18,14 +17,17 @@ switch -- $board {
         set kernel zImage
         set arm64 0
         set wifi rtl8187
+        set card_gb 8
         set dtbs {bcm2709-rpi-2-b.dtb bcm2710-rpi-2-b.dtb}
     }
     pi3 {
         set cpu cortex-a53
+        set card_gb 16
         set dtbs {bcm2710-rpi-3-b.dtb bcm2710-rpi-3-b-plus.dtb}
     }
     pi4 {
         set cpu cortex-a72
+        set card_gb 32
         set dtbs {bcm2711-rpi-4-b.dtb}
     }
     default {error "Unknown board: $board"}
@@ -96,15 +98,23 @@ proc ssh_login {port known_hosts password} {
 }
 
 set pin_file [file tempfile known_hosts]
-exit -onexit [list file delete -force $known_hosts]
+set card_file [file tempfile card]
+close $card_file
+exit -onexit [list file delete -force -- $known_hosts $card]
+set card_bytes [expr {$card_gb * 1000000000}]
+exec cp --sparse=always -- "$images/sdcard.img" $card
+exec truncate -s $card_bytes $card
+set card_sectors [expr {$card_bytes / 512}]
+set min_filesystem_kib [expr {($card_bytes / 1024) * 9 / 10}]
+set root_check [format {mount | grep -q ' on / type ext4 (rw' && test -d /data && awk '$5 == "/data" { separate = 1 } END { exit separate }' /proc/self/mountinfo && test "$(( $(cat /sys/class/block/vda2/start) + $(cat /sys/class/block/vda2/size) ))" -eq %s && test "$(df -Pk / | awk 'NR == 2 {print $2}')" -ge %s && { test ! -e /proc/swaps || test "$(wc -l < /proc/swaps)" -eq 1; }} $card_sectors $min_filesystem_kib]
 set listener [socket -server {} -myaddr 127.0.0.1 0]
 set ssh_port [lindex [fconfigure $listener -sockname] end]
 close $listener
 spawn -noecho $emulator -machine virt -cpu $cpu -smp 2 -m 768M \
-    -display none -serial stdio -monitor none -snapshot \
+    -display none -serial stdio -monitor none \
     -kernel "$images/$kernel" \
     -append $serial_cmdline \
-    -drive "if=none,id=card,format=raw,file=$images/sdcard.img" \
+    -drive "if=none,id=card,format=raw,file=$card" \
     -device virtio-blk-device,drive=card \
     -netdev user,id=lan,hostfwd=tcp:127.0.0.1:$ssh_port-:22 -device virtio-net-device,netdev=lan
 
@@ -127,16 +137,20 @@ see {# }
 send -- "modprobe $wifi && modinfo -n vc4 && echo WF_DRIVERS_OK"
 send -- "\r"
 see {\r+\nWF_DRIVERS_OK\r+\n}
-send -- {mount | grep ' on / type squashfs (ro' && nm-online -q -t 60 && nmcli -t -f TYPE,STATE device | grep '^ethernet:connected$' && nmcli -g IP4.ADDRESS device show | grep '^10[.]0[.]2[.]' && echo WF_BOOT_OK}
+send -- "$root_check && echo WF_ROOT_OK\r"
+see {\r+\nWF_ROOT_OK\r+\n}
+send -- {nm-online -q -t 60 && nmcli -t -f TYPE,STATE device | grep '^ethernet:connected$' && nmcli -g IP4.ADDRESS device show | grep '^10[.]0[.]2[.]' && echo WF_BOOT_OK}
 send -- "\r"
 see {\r+\nWF_BOOT_OK\r+\n}
-send -- {nmcli connection add type wifi ifname '*' con-name boot-test ssid Wakefold-Test autoconnect no && touch /root/reboot-test && echo WF_PROFILE_OK}
+send -- {nmcli connection add type wifi ifname '*' con-name boot-test ssid Wakefold-Test autoconnect no && touch /root/reboot-test /data/reboot-test && echo WF_PROFILE_OK}
 send -- "\r"
 see {\r+\nWF_PROFILE_OK\r+\n}
 send -- "reboot\r"
 login $password
 see {# }
-send -- {test -f /root/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nm-online -q -t 60 && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
+send -- "$root_check && echo WF_ROOT_OK\r"
+see {\r+\nWF_ROOT_OK\r+\n}
+send -- {test -f /root/reboot-test && test -f /data/reboot-test && test -s /etc/machine-id && test -f /etc/wakefold/network-setup-seen && grep -x US /etc/wakefold/wifi-country && nm-online -q -t 60 && nmcli -g connection.id con show boot-test | grep -x boot-test && echo WF_REBOOT_OK}
 send -- "\r"
 see {\r+\nWF_REBOOT_OK\r+\n}
 ssh_login $ssh_port $known_hosts $password
@@ -145,4 +159,4 @@ expect {
     eof {}
     timeout {error "Guest did not power off"}
 }
-puts "Passed boot, console login, networking, root SSH and host key persistence across reboot."
+puts "Passed ${card_gb} GB root expansion, console login, networking, root SSH and state persistence across reboot."

@@ -1,1 +1,1 @@
-console=tty1 root=PARTUUID=57464f53-02 rootfstype=squashfs rootwait ro init=/usr/sbin/wakefold-init
+console=tty1 root=PARTUUID=57464f53-02 rootfstype=ext4 rootwait rw init=/usr/sbin/wakefold-init

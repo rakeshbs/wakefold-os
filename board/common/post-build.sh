@@ -8,7 +8,8 @@ for module in "$2" cfg80211 vc4; do
         exit 1
     fi
 done
-install -d "$target/data" "$target/etc/wakefold"
+install -d -m 0700 "$target/data"
+install -d "$target/etc/wakefold"
 # NetworkManager writes DNS updates here via its internal resolver.
 ln -snf /run/NetworkManager/resolv.conf "$target/etc/resolv.conf"
 for service in NetworkManager dropbear; do

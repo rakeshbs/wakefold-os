@@ -17,7 +17,7 @@ Choose the image for your board.
 
 Run `wakefold-setup` to reopen setup, `nmtui` to edit saved connections, or `nmcli device status` to inspect both interfaces. Verify the Pi rejoins your network after `reboot`.
 
-The card has a FAT firmware partition, a read-only SquashFS system and a 128 MiB ext4 data partition. The data partition holds changes to `/etc` and `/var` and the administrator's home. The login and network profiles survive reboots. This first image brings up the OS ahead of integration with the Wakefold daemon.
+The card has a 64 MiB FAT boot partition and one ext4 root partition for Wakefold OS and its persistent files, including `/data`, `/etc`, `/var` and the administrator's home. On first boot the root partition and filesystem expand to fill the rest of the card. Allow extra time for this first startup.
 
 ## Connect over SSH
 
@@ -56,4 +56,4 @@ tests/boot.exp build/out-pi3/images pi3
 tests/boot.exp build/out/images pi4
 ```
 
-The test checks the Pi firmware files on the card, then boots the shipped kernel and image on QEMU's ARM virt machine. It sets a temporary root password, opens the network menu, loads the wireless driver, checks Ethernet DHCP, saves a Wi-Fi profile and verifies persistence after a reboot. It also logs in as root over SSH before and after the reboot using the console password and the same pinned host key. QEMU discards the test writes on exit. Use a physical Pi to verify HDMI, the USB keyboard, the board's Ethernet port and association with your access point.
+The test checks the Pi firmware files on the card, then boots the shipped kernel and a disposable copy of the image on QEMU's ARM virt machine. It checks first-boot root expansion on an 8 GB card for Pi 2, 16 GB for Pi 3 and 32 GB for Pi 4. It sets a temporary root password, opens the network menu, loads the wireless driver, checks Ethernet DHCP, saves a Wi-Fi profile and verifies persistence after a reboot. It also logs in as root over SSH before and after the reboot using the console password and the same pinned host key. Use a physical Pi to verify HDMI, the USB keyboard, the board's Ethernet port and association with your access point.

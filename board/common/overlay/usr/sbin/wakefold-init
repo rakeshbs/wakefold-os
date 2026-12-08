@@ -1,37 +1,53 @@
 #!/bin/sh
-# The kernel has mounted SquashFS. Prepare writable state before systemd or
-# login reads machine-id, accounts, or NetworkManager connection profiles.
+# Grow the mounted ext4 root before systemd starts services.
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-trap 'echo "Wakefold OS could not mount its data partition" >&2' EXIT
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 if ! grep -qs ' /dev devtmpfs ' /proc/mounts; then
     mount -t devtmpfs devtmpfs /dev
 fi
 
-# Follow the actual boot disk, even when another Wakefold SD card is attached.
-root_device=$(awk '$5 == "/" {print $3; exit}' /proc/self/mountinfo)
-root_partition=$(readlink -f "/sys/dev/block/$root_device")
-data_device=
-for partition in "${root_partition%/*}"/*/partition; do
-    if [ "$(cat "$partition")" = 3 ]; then
-        path=${partition%/partition}
-        data_device=/dev/${path##*/}
-        break
-    fi
-done
-test -b "$data_device"
-e2fsck -p "$data_device" || [ "$?" = 1 ]
-mount -t ext4 -o nosuid,nodev "$data_device" /data
-chmod 700 /data
-for dir in etc var; do
-    mkdir -p "/data/$dir" "/data/.$dir-work"
-    mount -t overlay overlay -o "lowerdir=/$dir,upperdir=/data/$dir,workdir=/data/.$dir-work" "/$dir"
-done
-mkdir -p /data/root
-chmod 700 /data/root
-mount -o bind /data/root /root
+grow_root() {
+    # Follow the mounted root even when another Wakefold card is attached.
+    root_device=$(awk '$5 == "/" {print $3; exit}' /proc/self/mountinfo) || return 1
+    root=$(readlink -f "/sys/dev/block/$root_device") || return 1
+    disk=${root%/*}
+    number=$(cat "$root/partition") || return 1
+    start=$(cat "$root/start") || return 1
+    size=$(cat "$root/size") || return 1
+    capacity=$(cat "$disk/size") || return 1
+    available=$((capacity - start))
 
-trap - EXIT
+    if [ "$size" -lt "$available" ]; then
+        # Only grow into the tail of the disk, beyond any other partitions.
+        for partition in "$disk"/*/partition; do
+            other_start=$(cat "${partition%/partition}/start") || return 1
+            if [ "$other_start" -gt "$start" ]; then
+                echo "Wakefold OS root is followed by another partition. Skipping expansion." >&2
+                return 0
+            fi
+        done
+        device=/dev/${disk##*/}
+        printf 'size=+\n' |
+            sfdisk --quiet --no-reread --no-tell-kernel -N "$number" "$device" || return 1
+        if ! partx --update --nr "$number" "$device"; then
+            echo "Wakefold OS is rebooting to finish expanding its root partition."
+            sync
+            busybox reboot -f
+            return 1
+        fi
+        size=$(cat "$root/size") || return 1
+    fi
+
+    # Missing state after an interruption causes a retry even if the partition
+    # table already spans the card. resize2fs can grow a mounted ext4 root.
+    stamp=/etc/wakefold/root-sectors
+    if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$size" ]; then
+        resize2fs "/dev/${root##*/}" || return 1
+        printf '%s\n' "$size" > "$stamp" || return 1
+    fi
+}
+
+grow_root || echo "Wakefold OS could not finish expanding its root. It will retry on the next boot." >&2
 exec /sbin/init
